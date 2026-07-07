@@ -19,7 +19,7 @@ RESET = "\033[0m"
 TXT_WATCH = "Watch"
 TXT_OUVRIR_APP = "Ouvrir app"
 TXT_NEXT_VIDEO = "NEXT VIDEO"
-GITHUB_URL = "https://raw.githubusercontent.com/MichelPrincy/telebot/main/main.py"
+GITHUB_URL = "https://raw.githubusercontent.com/MichelPrincy/lucky/main/main.py"
 
 def clear_screen():
     os.system("clear" if os.name != "nt" else "cls")
