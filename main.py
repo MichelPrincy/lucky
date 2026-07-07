@@ -2,6 +2,7 @@ import os
 import sys
 import time
 import urllib.request
+import subprocess  # <-- Ajouté pour filtrer les appareils ADB
 import uiautomator2 as u2
 
 # ================== COULEURS SYSTEME ==================
@@ -15,7 +16,6 @@ BOLD = "\033[1m"
 DIM = "\033[2m"
 RESET = "\033[0m"
 
-# ================== CONFIGURATION DES TEXTES ==================
 TXT_WATCH = "Watch"
 TXT_OUVRIR_APP = "Ouvrir app"
 TXT_NEXT_VIDEO = "NEXT VIDEO"
@@ -30,31 +30,64 @@ class PureAutomationBot:
         self.d = None
         self.total_cycles = 0
         self.adb_connected = False
+        self.device_serial = None
         self.init_device(silent=True)
 
+    def get_real_device_serial(self):
+        """Détecte les appareils et ignore explicitement l'émulateur-5554"""
+        try:
+            # Exécute 'adb devices' et récupère la sortie
+            result = subprocess.run(["adb", "devices"], capture_output=True, text=True, check=True)
+            lines = result.stdout.strip().split("\n")[1:]  # Ignore la première ligne d'en-tête
+            
+            for line in lines:
+                if not line.strip():
+                    continue
+                parts = line.split()
+                if len(parts) >= 2 and parts[1] == "device":
+                    serial = parts[0]
+                    # On zappe l'émulateur
+                    if "emulator" in serial or "5554" in serial:
+                        continue
+                    return serial  # Retourne le premier vrai appareil trouvé
+        except Exception as e:
+            print(f"{RED}⚠️ Erreur lors du scan ADB : {e}{RESET}")
+        return None
+
     def init_device(self, silent=False):
-        """Initialisation et vérification de la connexion ADB/u2"""
+        """Initialisation et sélection forcée du vrai appareil"""
         if not silent:
             clear_screen()
-            print(f"{CYAN}🔌 Connexion à l'appareil Android...{RESET}")
+            print(f"{CYAN}🔌 Filtrage et connexion à l'appareil physique...{RESET}")
+        
         try:
-            self.d = u2.connect()
+            self.device_serial = self.get_real_device_serial()
+            
+            if self.device_serial:
+                if not silent:
+                    print(f"{GREEN}🎯 Vrai appareil détecté : {WHITE}{self.device_serial}{RESET}")
+                # Connexion ciblée sur le numéro de série unique du téléphone
+                self.d = u2.connect(self.device_serial)
+            else:
+                if not silent:
+                    print(f"{YELLOW}⚠️ Aucun smartphone physique trouvé, tentative globale...{RESET}")
+                self.d = u2.connect()
+
             self.d.implicitly_wait(5.0)
             self.d.settings['operation_delay'] = (0.1, 0.1)
-            # Un appel simple pour tester si l'appareil répond vraiment
             _ = self.d.info
             self.adb_connected = True
+            
             if not silent:
-                print(f"{GREEN}✅ Appareil connecté et prêt !{RESET}")
-                time.sleep(1)
+                print(f"{GREEN}✅ Appareil connecté avec succès !{RESET}")
+                time.sleep(1.5)
         except Exception as e:
             self.adb_connected = False
             if not silent:
-                print(f"{RED}❌ Impossible de se connecter à l'appareil : {e}{RESET}")
+                print(f"{RED}❌ Impossible de se connecter : {e}{RESET}")
                 input(f"\n{WHITE}[Appuie sur Entrée]{RESET}")
 
     def loop_search_text(self, text_to_find, check_interval=5):
-        """Boucle de recherche d'un texte spécifique sur l'écran"""
         print(f"{CYAN}🔍 Attente du texte : '{text_to_find}'...{RESET}")
         while True:
             if self.d(textContains=text_to_find).exists:
@@ -64,15 +97,12 @@ class PureAutomationBot:
             time.sleep(check_interval)
 
     def update_script(self):
-        """Télécharge la dernière version du script depuis GitHub"""
         clear_screen()
         print(f"{CYAN}☁️  Vérification de la mise à jour sur GitHub...{RESET}")
         try:
-            # Téléchargement sécurisé sans dépendances externes (pas besoin de requests)
             with urllib.request.urlopen(GITHUB_URL, timeout=10) as response:
                 if response.status == 200:
                     code = response.read().decode('utf-8')
-                    # Écrit la mise à jour directement dans le fichier actuel
                     current_file = sys.argv[0]
                     with open(current_file, "w", encoding="utf-8") as f:
                         f.write(code)
@@ -85,11 +115,9 @@ class PureAutomationBot:
                     print(f"{RED}❌ Erreur serveur GitHub : Code {response.status}{RESET}")
         except Exception as e:
             print(f"{RED}❌ Échec du téléchargement : {e}{RESET}")
-        
         input(f"\n{WHITE}[Appuie sur Entrée pour revenir au menu]{RESET}")
 
     def start_farming(self):
-        """Logique séquentielle de l'automation"""
         if not self.adb_connected:
             clear_screen()
             print(f"{RED}❌ Erreur : Aucun appareil ADB détecté. Fais un Re-scan d'abord.{RESET}")
@@ -97,14 +125,12 @@ class PureAutomationBot:
             return
 
         clear_screen()
-        print(f"{BOLD}{GREEN}🚀 Lancement de l'automation...{RESET}")
+        print(f"{BOLD}{GREEN}🚀 Lancement de l'automation sur {WHITE}{self.device_serial or 'l`appareil'}{RESET}... {RESET}")
         print(f"{DIM}Le script tourne en arrière-plan, reste sur ton navigateur.{RESET}\n")
         
-        # ⏱️ Attente initiale de 30 secondes au premier lancement
         print(f"{YELLOW}⏱️ Premier lancement : Attente de 30 secondes...{RESET}")
         time.sleep(30)
 
-        # 🔍 Étape 1 : Recherche du texte "Watch" et clic dessus
         self.loop_search_text(TXT_WATCH, check_interval=2)
         self.d(textContains=TXT_WATCH).click()
         print(f"{GREEN}👉 Clic effectué sur '{TXT_WATCH}'{RESET}")
@@ -112,23 +138,18 @@ class PureAutomationBot:
         print(f"{YELLOW}⏳ Attente de 10 secondes...{RESET}")
         time.sleep(10)
 
-        # ==================== BOUCLE PRINCIPALE ====================
         while True:
             self.total_cycles += 1
             print(f"\n{BOLD}{CYAN}🔄 --- Début du Cycle #{self.total_cycles} ---{RESET}")
 
-            # 🛠️ Recherche "Ouvrir app". Si non trouvé, boucle de 5 secondes.
             self.loop_search_text(TXT_OUVRIR_APP, check_interval=5)
             
-            # Clic ciblé sur les coordonnées du bouton Play
             print(f"{GREEN}👉 Clic coordonné Play Vidéo -> x:540, y:675{RESET}")
             self.d.click(540, 675)
 
-            # 📺 Visionnage de la vidéo pendant 30 secondes
             print(f"{YELLOW}📺 Visionnage de la vidéo en cours (30 sec)...{RESET}")
             time.sleep(30)
 
-            # Séquence de clics forcés
             print(f"{GREEN}👉 Clic -> x:800, y:2110{RESET}")
             self.d.click(800, 2110)
             print(f"{YELLOW}⏳ Attente 4 secondes...{RESET}")
@@ -144,7 +165,6 @@ class PureAutomationBot:
             print(f"{YELLOW}⏳ Attente 10 secondes...{RESET}")
             time.sleep(10)
 
-            # 🔍 Recherche et clic sur "NEXT VIDEO"
             self.loop_search_text(TXT_NEXT_VIDEO, check_interval=2)
             self.d(textContains=TXT_NEXT_VIDEO).click()
             print(f"{GREEN}👉 Clic effectué sur '{TXT_NEXT_VIDEO}'{RESET}")
@@ -153,10 +173,12 @@ class PureAutomationBot:
             time.sleep(10)
 
     def main_menu(self):
-        """Affichage du menu principal dynamique"""
         while True:
             clear_screen()
-            adb_status = f"{GREEN}CONNECTÉ{RESET}" if self.adb_connected else f"{RED}NON DÉTECTÉ{RESET}"
+            if self.adb_connected:
+                adb_status = f"{GREEN}CONNECTÉ ({self.device_serial}){RESET}"
+            else:
+                adb_status = f"{RED}NON DÉTECTÉ{RESET}"
             
             print(f"""
 {BLUE}███╗   ███╗██╗ ██████╗██╗  ██╗
@@ -166,7 +188,7 @@ class PureAutomationBot:
 ██║ ╚═╝ ██║██║╚██████╗██║  ██║
 ╚═╝     ╚═╝╚═╝ ╚═════╝╚═╝  ╚═╝{RESET}
 {DIM}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{RESET}
-{WHITE}🤖 PURE BROWSER BOT V3.0 {DIM}|{RESET} {CYAN}BY MICH{RESET}
+{WHITE}🤖 PURE BROWSER BOT V3.1 {DIM}|{RESET} {CYAN}BY MICH{RESET}
 {DIM}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{RESET}
  📱 Status ADB    : {adb_status}
  🔄 Cycles Execs  : {YELLOW}{self.total_cycles}{RESET}
